@@ -6,8 +6,9 @@ import { Reveal } from "@/components/site/Reveal";
 import { Breadcrumbs } from "@/components/site/Breadcrumbs";
 import { getBlogsFn } from "@/lib/blogs-service";
 import { motion } from "framer-motion";
-import { ArrowRight, Clock, Search } from "lucide-react";
+import { ArrowRight, Clock, Search, FileText } from "lucide-react";
 import { useState } from "react";
+import { getFirstImageUrl } from "@/lib/utils";
 
 export const Route = createFileRoute("/blogs/")({
   loader: async () => {
@@ -117,43 +118,67 @@ function Blogs() {
             </div>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filtered.map((b, i) => (
-                <motion.div
-                  key={b.slug}
-                  initial={{ opacity: 0, y: 24 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, margin: "-40px" }}
-                  transition={{ duration: 0.6, delay: (i % 3) * 0.08 }}
-                >
-                  <Link
-                    to="/blogs/$slug"
-                    params={{ slug: b.slug }}
-                    className="group glass rounded-3xl p-6 hover:border-primary/40 transition flex flex-col h-full block"
+              {filtered.map((b, i) => {
+                const imageUrl = getFirstImageUrl(b.content);
+
+                return (
+                  <motion.div
+                    key={b.slug}
+                    initial={{ opacity: 0, y: 24 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, margin: "-40px" }}
+                    transition={{ duration: 0.6, delay: (i % 3) * 0.08 }}
                   >
-                    <div className="flex items-center justify-between mb-4">
-                      <span className="text-xs uppercase tracking-widest text-primary/80 font-semibold bg-primary/8 px-3 py-1 rounded-full">
-                        {b.category}
-                      </span>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <Clock className="w-3 h-3" />
-                        {b.readTime} min
-                      </span>
-                    </div>
-                    <h2 className="font-display text-xl md:text-2xl mb-3 group-hover:text-primary transition leading-tight">
-                      {b.title}
-                    </h2>
-                    <p className="text-sm text-muted-foreground leading-relaxed flex-1">
-                      {b.excerpt}
-                    </p>
-                    <div className="mt-5 flex items-center justify-between">
-                      <span className="text-xs text-muted-foreground">{b.author}</span>
-                      <div className="flex items-center gap-1 text-sm font-medium text-primary group-hover:gap-2 transition-all">
-                        Read <ArrowRight className="w-3.5 h-3.5" />
+                    <Link
+                      to="/blogs/$slug"
+                      params={{ slug: b.slug }}
+                      className="group glass rounded-3xl overflow-hidden hover:border-primary/40 transition flex flex-col h-full block"
+                    >
+                      {/* Card Image */}
+                      <div className="h-44 w-full bg-gradient-primary/5 relative overflow-hidden flex items-center justify-center border-b border-border/40 shrink-0">
+                        {imageUrl ? (
+                          <img
+                            src={imageUrl}
+                            alt={b.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="flex items-center justify-center w-full h-full bg-muted/30">
+                            <FileText className="w-12 h-12 text-primary/30 group-hover:scale-110 transition-transform duration-300" />
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  </Link>
-                </motion.div>
-              ))}
+
+                      {/* Card Content */}
+                      <div className="p-6 flex flex-col justify-between flex-1">
+                        <div>
+                          <div className="flex items-center justify-between mb-3">
+                            <span className="text-[10px] uppercase tracking-widest text-primary/80 font-semibold bg-primary/8 px-2.5 py-0.5 rounded-full">
+                              {b.category}
+                            </span>
+                            <span className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium">
+                              <Clock className="w-3 h-3 text-primary" />
+                              {b.readTime} min
+                            </span>
+                          </div>
+                          <h2 className="font-display text-xl mb-3 group-hover:text-primary transition leading-snug line-clamp-2">
+                            {b.title}
+                          </h2>
+                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3 mb-4">
+                            {b.excerpt}
+                          </p>
+                        </div>
+                        <div className="mt-4 flex items-center justify-between">
+                          <span className="text-[10px] text-muted-foreground">{b.author}</span>
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-primary group-hover:gap-2 transition-all">
+                            Read <ArrowRight className="w-3.5 h-3.5" />
+                          </div>
+                        </div>
+                      </div>
+                    </Link>
+                  </motion.div>
+                );
+              })}
             </div>
           )}
         </div>
