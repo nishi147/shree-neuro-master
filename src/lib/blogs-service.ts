@@ -15,27 +15,38 @@ export interface BlogPost {
 
 export const getBlogsFn = createServerFn({ method: "GET" })
   .handler(async () => {
-    const fs = await import("node:fs");
-    const path = await import("node:path");
-    const { blogsData: defaultBlogs } = await import("./blogs-data");
-
-    const dataDir = path.resolve(process.cwd(), "data");
-    const filePath = path.join(dataDir, "blogs.json");
-
     try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
+      const { connectToDatabase } = await import("./mongodb");
+      const { db } = await connectToDatabase();
+      const collection = db.collection<BlogPost>("blogs");
+
+      // Fetch from MongoDB
+      const blogs = await collection.find({}).sort({ publishDate: -1 }).toArray();
+
+      // If database is empty, seed it with default blogs
+      if (blogs.length === 0) {
+        const { blogsData: defaultBlogs } = await import("./blogs-data");
+        const seededBlogs = defaultBlogs as BlogPost[];
+        await collection.insertMany(JSON.parse(JSON.stringify(seededBlogs)));
+        return seededBlogs;
       }
 
-      if (!fs.existsSync(filePath)) {
-        fs.writeFileSync(filePath, JSON.stringify(defaultBlogs, null, 2), "utf-8");
-        return defaultBlogs as BlogPost[];
-      }
-
-      const fileContent = fs.readFileSync(filePath, "utf-8");
-      return JSON.parse(fileContent) as BlogPost[];
+      // Map back to BlogPost type (excluding MongoDB specific ID properties)
+      return blogs.map((b) => ({
+        slug: b.slug,
+        title: b.title,
+        category: b.category,
+        excerpt: b.excerpt,
+        readTime: b.readTime,
+        publishDate: b.publishDate,
+        author: b.author,
+        content: b.content,
+        relatedConditions: b.relatedConditions || [],
+        relatedBlogs: b.relatedBlogs || [],
+      })) as BlogPost[];
     } catch (error) {
-      console.error("Error loading blogs from file, returning default:", error);
+      console.error("Error loading blogs from MongoDB, returning default:", error);
+      const { blogsData: defaultBlogs } = await import("./blogs-data");
       return defaultBlogs as BlogPost[];
     }
   });
@@ -43,41 +54,37 @@ export const getBlogsFn = createServerFn({ method: "GET" })
 export const saveBlogFn = createServerFn({ method: "POST" })
   .validator((blog: BlogPost) => blog)
   .handler(async ({ data: newBlog }) => {
-    const fs = await import("node:fs");
-    const path = await import("node:path");
-
-    const dataDir = path.resolve(process.cwd(), "data");
-    const filePath = path.join(dataDir, "blogs.json");
-
     try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
+      const { connectToDatabase } = await import("./mongodb");
+      const { db } = await connectToDatabase();
+      const collection = db.collection<BlogPost>("blogs");
 
-      // Load existing blogs
-      let blogs: BlogPost[] = [];
-      if (fs.existsSync(filePath)) {
-        const fileContent = fs.readFileSync(filePath, "utf-8");
-        blogs = JSON.parse(fileContent) as BlogPost[];
-      } else {
-        const { blogsData: defaultBlogs } = await import("./blogs-data");
-        blogs = [...defaultBlogs] as BlogPost[];
-      }
+      // Upsert based on slug
+      const { _id, ...blogData } = newBlog as any;
+      await collection.updateOne(
+        { slug: newBlog.slug },
+        { $set: blogData },
+        { upsert: true }
+      );
 
-      // Check if editing or adding
-      const existingIdx = blogs.findIndex((b) => b.slug === newBlog.slug);
-      if (existingIdx > -1) {
-        // Edit existing blog
-        blogs[existingIdx] = newBlog;
-      } else {
-        // Add new blog to the beginning
-        blogs.unshift(newBlog);
-      }
+      // Get updated list to return
+      const blogs = await collection.find({}).sort({ publishDate: -1 }).toArray();
+      const cleanBlogs = blogs.map((b) => ({
+        slug: b.slug,
+        title: b.title,
+        category: b.category,
+        excerpt: b.excerpt,
+        readTime: b.readTime,
+        publishDate: b.publishDate,
+        author: b.author,
+        content: b.content,
+        relatedConditions: b.relatedConditions || [],
+        relatedBlogs: b.relatedBlogs || [],
+      })) as BlogPost[];
 
-      fs.writeFileSync(filePath, JSON.stringify(blogs, null, 2), "utf-8");
-      return { success: true, blogs };
+      return { success: true, blogs: cleanBlogs };
     } catch (error) {
-      console.error("Error saving blog:", error);
+      console.error("Error saving blog to MongoDB:", error);
       throw new Error("Failed to save blog");
     }
   });
@@ -85,31 +92,32 @@ export const saveBlogFn = createServerFn({ method: "POST" })
 export const deleteBlogFn = createServerFn({ method: "POST" })
   .validator((slug: string) => slug)
   .handler(async ({ data: slug }) => {
-    const fs = await import("node:fs");
-    const path = await import("node:path");
-
-    const dataDir = path.resolve(process.cwd(), "data");
-    const filePath = path.join(dataDir, "blogs.json");
-
     try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
+      const { connectToDatabase } = await import("./mongodb");
+      const { db } = await connectToDatabase();
+      const collection = db.collection<BlogPost>("blogs");
 
-      let blogs: BlogPost[] = [];
-      if (fs.existsSync(filePath)) {
-        const fileContent = fs.readFileSync(filePath, "utf-8");
-        blogs = JSON.parse(fileContent) as BlogPost[];
-      } else {
-        const { blogsData: defaultBlogs } = await import("./blogs-data");
-        blogs = [...defaultBlogs] as BlogPost[];
-      }
+      // Delete by slug
+      await collection.deleteOne({ slug });
 
-      const updated = blogs.filter((b) => b.slug !== slug);
-      fs.writeFileSync(filePath, JSON.stringify(updated, null, 2), "utf-8");
-      return { success: true, blogs: updated };
+      // Get updated list to return
+      const blogs = await collection.find({}).sort({ publishDate: -1 }).toArray();
+      const cleanBlogs = blogs.map((b) => ({
+        slug: b.slug,
+        title: b.title,
+        category: b.category,
+        excerpt: b.excerpt,
+        readTime: b.readTime,
+        publishDate: b.publishDate,
+        author: b.author,
+        content: b.content,
+        relatedConditions: b.relatedConditions || [],
+        relatedBlogs: b.relatedBlogs || [],
+      })) as BlogPost[];
+
+      return { success: true, blogs: cleanBlogs };
     } catch (error) {
-      console.error("Error deleting blog:", error);
+      console.error("Error deleting blog from MongoDB:", error);
       throw new Error("Failed to delete blog");
     }
   });
